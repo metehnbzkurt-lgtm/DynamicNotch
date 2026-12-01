@@ -16,19 +16,48 @@ jobs:
       - name: Kodu cek
         uses: actions/checkout@v4
 
-      - name: Zip dosyasini bul ve ac - EN BASTA
+      - name: Zip'i bul ve ac - ic ice zip de dahil
         run: |
           ls -lh
           ZIP_FILE=$(ls *.zip | head -n 1)
-          echo "ZIP_FILE=$ZIP_FILE" >> $GITHUB_ENV
-          echo "Bulunan zip: $ZIP_FILE"
+          echo "Ilk zip: $ZIP_FILE"
           rm -rf extracted
           mkdir -p extracted
           unzip -o "$ZIP_FILE" -d extracted
+          echo "--- 1. kat acildi ---"
           ls -R extracted | head -n 100
+          # Icinde baska zip varsa onu da ac - en fazla 3 kat
+          for i in 1 2 3; do
+            INNER_ZIP=$(find extracted -name "*.zip" | head -n 1)
+            if [ -z "$INNER_ZIP" ]; then
+              echo "Ic zip yok, tamam"
+              break
+            fi
+            echo "Ic zip bulundu: $INNER_ZIP, aciliyor..."
+            unzip -o "$INNER_ZIP" -d extracted
+            rm "$INNER_ZIP"
+            ls -R extracted | head -n 100
+          done
+          echo "--- Tum dosyalar ---"
+          find extracted -type f | head -n 100
+          # Proje klasorunu bul - hem .kts hem .gradle hem Manifest'e bak
           PROJECT_DIR=$(find extracted -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
+          if [ -z "$PROJECT_DIR" ]; then
+            PROJECT_DIR=$(find extracted -name "settings.gradle" -exec dirname {} \; | head -n 1)
+          fi
+          if [ -z "$PROJECT_DIR" ]; then
+            PROJECT_DIR=$(find extracted -name "AndroidManifest.xml" -exec dirname {} \; | head -n 1 | sed 's|/src/main||')
+          fi
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "PROJE BULUNAMADI, extracted icerigi:"
+            ls -R extracted
+            exit 1
+          fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-          echo "Proje bulundu: $PROJECT_DIR"
+          echo "PROJECT_DIR dosyaya yaziliyor: $PROJECT_DIR"
+          echo "$PROJECT_DIR" > project_dir.txt
+          cat project_dir.txt
+          ls -lh "$PROJECT_DIR"
 
       - name: JDK 17 Kur - v5
         uses: actions/setup-java@v5
@@ -36,15 +65,12 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Android SDK Hazir mi Kontrol Et - setup-android YOK
+      - name: Android SDK Hazir mi Kontrol Et
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           ls -lh $ANDROID_HOME || ls -lh /usr/local/lib/android/sdk || echo "SDK bulunamadi"
-          # Lisanslari kabul et, gerekli platformu kur - tools paketini istemiyoruz
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || yes | $ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager --licenses || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools" || $ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools" || true
-          echo "SDK hazir"
 
       - name: Gradle Kur - cache kapali
         uses: gradle/actions/setup-gradle@v4
@@ -52,16 +78,43 @@ jobs:
           gradle-version: '8.2'
           cache-disabled: true
 
-      - name: APK Derle
+      - name: APK Derle - PROJECT_DIR tekrar bul
         run: |
+          # Env bos gelirse tekrar bul, null hatasini engelle
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "null" ]; then
+            echo "PROJECT_DIR bos, tekrar araniyor..."
+            PROJECT_DIR=$(cat project_dir.txt 2>/dev/null || echo "")
+          fi
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "null" ]; then
+            PROJECT_DIR=$(find extracted -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
+          fi
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "null" ]; then
+            PROJECT_DIR=$(find extracted -name "settings.gradle" -exec dirname {} \; | head -n 1)
+          fi
+          echo "Derlenecek klasor: $PROJECT_DIR"
+          ls -lh "$PROJECT_DIR"
           cd "$PROJECT_DIR"
           gradle assembleDebug --stacktrace --info
           ls -lh app/build/outputs/apk/debug/
 
       - name: APK Artifact Yukle
+        run: |
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "null" ]; then
+            PROJECT_DIR=$(cat project_dir.txt)
+          fi
+          echo "APK araniyor: $PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          ls -lh "$PROJECT_DIR/app/build/outputs/apk/debug/"
+        # upload artifact icin PROJECT_DIR env'den okunuyor, dosya yolu dinamik oldugu icin shell ile kopyala
+      - name: APK'yi artifact klasorune kopyala
+        run: |
+          PROJECT_DIR=$(cat project_dir.txt)
+          mkdir -p /tmp/apk_out
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" /tmp/apk_out/
+          ls -lh /tmp/apk_out/
+      - name: APK Artifact Yukle
         uses: actions/upload-artifact@v4
         with:
           name: DynamicIsland-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: /tmp/apk_out/app-debug.apk
           if-no-files-found: error
           retention-days: 30
