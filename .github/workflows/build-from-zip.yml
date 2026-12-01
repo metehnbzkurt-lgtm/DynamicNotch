@@ -1,0 +1,64 @@
+name: Zip Yukle - Otomatik Ac ve Derle
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-from-zip:
+    name: Zip'i Ac + APK Derle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kodu cek
+        uses: actions/checkout@v4
+
+      - name: Zip dosyasini bul
+        run: |
+          ls -lh
+          ls -lh *.zip || echo "Zip bulunamadi!"
+          ZIP_FILE=$(ls *.zip | head -n 1)
+          echo "ZIP_FILE=$ZIP_FILE" >> $GITHUB_ENV
+          echo "Bulunan zip: $ZIP_FILE"
+
+      - name: Zip'i ac
+        run: |
+          rm -rf extracted
+          mkdir -p extracted
+          unzip -o "$ZIP_FILE" -d extracted
+          ls -R extracted | head -n 100
+          PROJECT_DIR=$(find extracted -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "Proje bulundu: $PROJECT_DIR"
+
+      - name: JDK 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: gradle
+
+      - name: Android SDK Kur
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle Kur
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.2'
+
+      - name: APK Derle
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --stacktrace --info
+          ls -lh app/build/outputs/apk/debug/
+
+      - name: APK Artifact Yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: DynamicIsland-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
