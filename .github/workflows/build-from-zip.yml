@@ -16,16 +16,12 @@ jobs:
       - name: Kodu cek
         uses: actions/checkout@v4
 
-      - name: Zip dosyasini bul
+      - name: Zip dosyasini bul ve ac - EN BASTA
         run: |
           ls -lh
-          ls -lh *.zip || echo "Zip bulunamadi!"
           ZIP_FILE=$(ls *.zip | head -n 1)
           echo "ZIP_FILE=$ZIP_FILE" >> $GITHUB_ENV
           echo "Bulunan zip: $ZIP_FILE"
-
-      - name: Zip'i ac
-        run: |
           rm -rf extracted
           mkdir -p extracted
           unzip -o "$ZIP_FILE" -d extracted
@@ -34,20 +30,20 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
           echo "Proje bulundu: $PROJECT_DIR"
 
-      - name: JDK 17 Kur
-        uses: actions/setup-java@v4
+      - name: JDK 17 Kur - v5, cache YOK
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: gradle
 
       - name: Android SDK Kur
         uses: android-actions/setup-android@v3
 
-      - name: Gradle Kur
-        uses: gradle/actions/setup-gradle@v3
+      - name: Gradle Kur - cache kapali
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.2'
+          cache-disabled: true
 
       - name: APK Derle
         run: |
